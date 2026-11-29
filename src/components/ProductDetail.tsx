@@ -21,6 +21,7 @@ type Product = {
   stockQuantity?: number;
   price?: number | string | null;
   mrp?: number | string | null;
+  expiryDate?: string | null;
 };
 
 const formatPrice = (value: number) =>
@@ -31,6 +32,7 @@ const formatPrice = (value: number) =>
   }).format(value);
 
 export default function ProductDetail({
+  
   product,
   onClose,
 }: {
@@ -200,7 +202,7 @@ export default function ProductDetail({
               </div>
 
               {/* Product details */}
-              {(product.servings || product.weight || product.sku) && (
+              {(product.servings || product.weight || product.expiryDate || product.sku) && (
                 <div className="mb-5 grid grid-cols-2 gap-3 text-xs">
                   {product.weight && (
                     <div className="border border-[#2b2a27] px-3 py-2">
@@ -219,7 +221,14 @@ export default function ProductDetail({
                       <p className="text-white">{product.servings}</p>
                     </div>
                   )}
-
+{product.expiryDate && (
+  <div className="border border-[#2b2a27] px-3 py-2">
+    <p className="mb-0.5 uppercase tracking-wider text-[#999999]">
+      Expiry Date
+    </p>
+    <p className="text-white">{product.expiryDate}</p>
+  </div>
+)}
                   <div className="border border-[#2b2a27] px-3 py-2">
                     <p className="mb-0.5 uppercase tracking-wider text-[#999999]">
                       Availability

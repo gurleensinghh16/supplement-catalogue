@@ -38,6 +38,7 @@ type Product = {
   inStock: boolean;
   featured: boolean;
   tags: string[] | null;
+  expiryDate: string | null;
 };
 
 // Raw row shape of the Supabase "keep_products" table.
@@ -58,6 +59,12 @@ type KeepProductRow = {
   servings: string | null;
   "100475-The Diet Store-Price": string | number | null;
   "100475-The Diet Store-MRP": string | number | null;
+  expiry_date: string | null;
+};
+type ProductCategory = {
+  id: string;
+  name: string;
+  group_name: string;
 };
 
 function toProduct(row: KeepProductRow): Product {
@@ -77,6 +84,7 @@ function toProduct(row: KeepProductRow): Product {
     inStock: row.in_stock ?? true,
     featured: row.featured ?? false,
     tags: null,
+    expiryDate: row.expiry_date ?? null,
   };
 }
 
@@ -131,8 +139,16 @@ export default function Admin() {
   const [editMrp, setEditMrp] = useState("");
   const [editPrice, setEditPrice] = useState("");
   const [editFeatured, setEditFeatured] = useState(false);
+  const [editExpiryDate, setEditExpiryDate] = useState("");
 
   // Add product form state
+  // Categories loaded from Supabase
+const [categories, setCategories] = useState<ProductCategory[]>([]);
+const [categoriesLoading, setCategoriesLoading] = useState(true);
+const [newCategoryName, setNewCategoryName] = useState("");
+const [newCategoryGroup, setNewCategoryGroup] = useState("Other");
+const [customCategoryGroup, setCustomCategoryGroup] = useState("");
+const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState("");
   const [newBrand, setNewBrand] = useState("");
@@ -142,6 +158,7 @@ export default function Admin() {
   const [newImageUrl, setNewImageUrl] = useState("");
   const [newWeight, setNewWeight] = useState("");
   const [newServings, setNewServings] = useState("");
+  const [newExpiryDate, setNewExpiryDate] = useState("");
   const [newStock, setNewStock] = useState("0");
   const [newMrp, setNewMrp] = useState("");
   const [newPrice, setNewPrice] = useState("");
@@ -180,6 +197,38 @@ export default function Admin() {
     };
   }, [refreshKey, isAuthenticated]);
 
+  // Fetch product categories from Supabase
+useEffect(() => {
+  let active = true;
+
+  async function fetchCategories() {
+    setCategoriesLoading(true);
+
+    const { data, error } = await supabase
+      .from("product_categories")
+      .select("id, name, group_name")
+      .order("group_name", { ascending: true })
+      .order("name", { ascending: true });
+
+    if (!active) return;
+
+    if (error) {
+      console.error("Error fetching categories:", error);
+      setCategories([]);
+    } else {
+      setCategories(data ?? []);
+    }
+
+    setCategoriesLoading(false);
+  }
+
+  void fetchCategories();
+
+  return () => {
+    active = false;
+  };
+}, []);
+
   const refetch = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const filteredProducts = useMemo(() => {
@@ -192,7 +241,21 @@ export default function Admin() {
       ),
     );
   }, [products, searchQuery]);
+const groupedCategories = useMemo(() => {
+  const grouped: Record<string, ProductCategory[]> = {};
 
+  categories.forEach((category) => {
+    const group = category.group_name || "Other";
+
+    if (!grouped[group]) {
+      grouped[group] = [];
+    }
+
+    grouped[group].push(category);
+  });
+
+  return grouped;
+}, [categories]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -234,6 +297,7 @@ export default function Admin() {
     setEditMrp(product.mrp == null ? "" : String(product.mrp));
     setEditPrice(product.price == null ? "" : String(product.price));
     setEditFeatured(product.featured);
+    setEditExpiryDate(product.expiryDate ?? "");
   };
 
   const saveEdit = async (productId: string) => {
@@ -249,6 +313,7 @@ export default function Admin() {
         "100475-The Diet Store-MRP": editMrp !== "" ? Number(editMrp) : null,
         "100475-The Diet Store-Price": editPrice !== "" ? Number(editPrice) : null,
         featured: editFeatured,
+        expiry_date: editExpiryDate || null,
       })
       .eq("productID", productId);
 
@@ -270,6 +335,7 @@ export default function Admin() {
     setNewImageFile(null);
     setIsUploading(false);
     setShowAddForm(false);
+    setNewExpiryDate("");
   };
 
   const uploadImage = async (file: File): Promise<string | null> => {
@@ -290,6 +356,57 @@ export default function Admin() {
     const { data } = supabase.storage.from("product").getPublicUrl(filePath);
     return data?.publicUrl ?? null;
   };
+
+  const handleAddCategory = async (e: React.FormEvent) => {
+  e.preventDefault();
+
+  const name = newCategoryName.trim();
+  const groupName =
+  newCategoryGroup === "__custom__"
+    ? customCategoryGroup.trim()
+    : newCategoryGroup;
+
+if (!groupName) {
+  alert("Please enter a group name.");
+  setIsAddingCategory(false);
+  return;
+}
+
+  if (!name) return;
+
+  setIsAddingCategory(true);
+
+  const { data, error } = await supabase
+    .from("product_categories")
+    .insert({
+      name,
+      group_name: groupName,
+    })
+    .select("id, name, group_name")
+    .single();
+
+  setIsAddingCategory(false);
+
+  if (error) {
+    alert(
+      error.code === "23505"
+        ? "This category already exists."
+        : `Failed to add category: ${error.message}`,
+    );
+    return;
+  }
+
+  setCategories((current) =>
+    [...current, data].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    ),
+  );
+
+  setNewCategoryName("");
+  setNewCategoryGroup("Other");
+setCustomCategoryGroup("");
+  alert("Category added successfully!");
+};
 
   const handleAddProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -319,6 +436,7 @@ export default function Admin() {
       all_images_url: imageUrl,
       weight: newWeight.trim() || null,
       servings: newServings.trim() || null,
+      expiry_date: newExpiryDate || null,
       stock_quantity: Number(newStock),
       in_stock: Number(newStock) > 0,
       "100475-The Diet Store-MRP": newMrp !== "" ? Number(newMrp) : null,
@@ -552,7 +670,68 @@ export default function Admin() {
 
         {/* Coupon Management */}
         <CouponManager />
+        {/* Manage Categories */}
+<div className="mb-8 border border-[#2b2a27] bg-[#0a0a0a] p-6">
+  <h2 className="font-['Orbitron'] text-base tracking-[0.15em] uppercase mb-4">
+    Manage Categories
+  </h2>
 
+  <form
+    onSubmit={handleAddCategory}
+    className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+  >
+    <Input
+      placeholder="New category name"
+      value={newCategoryName}
+      onChange={(e) => setNewCategoryName(e.target.value)}
+      className="bg-[#111111] border-[#2b2a27] text-white"
+      required
+    />
+
+    <div className="space-y-2">
+  <select
+    value={newCategoryGroup}
+    onChange={(e) => {
+      setNewCategoryGroup(e.target.value);
+      setCustomCategoryGroup("");
+    }}
+    className="h-10 w-full bg-[#111111] border border-[#2b2a27] text-white px-3 text-sm"
+  >
+    <option value="Protein">Protein</option>
+    <option value="Pre & Post Workout">Pre & Post Workout</option>
+    <option value="Aminos & Recovery">Aminos & Recovery</option>
+    <option value="Muscle & Strength">Muscle & Strength</option>
+    <option value="Weight Management">Weight Management</option>
+    <option value="Health & Wellness">Health & Wellness</option>
+    <option value="Speciality">Speciality</option>
+    <option value="Other">Other</option>
+    <option value="__custom__">+ Create New Group</option>
+  </select>
+
+  {newCategoryGroup === "__custom__" && (
+    <Input
+      placeholder="Enter new group name"
+      value={customCategoryGroup}
+      onChange={(e) => setCustomCategoryGroup(e.target.value)}
+      className="bg-[#111111] border-[#2b2a27] text-white"
+    />
+  )}
+</div>
+
+    <Button
+      type="submit"
+      disabled={isAddingCategory}
+      className="bg-[#c2202f] text-white hover:bg-[#de3746]"
+    >
+      <Plus className="h-4 w-4 mr-2" />
+      {isAddingCategory ? "Adding..." : "Add Category"}
+    </Button>
+  </form>
+
+  <p className="text-xs text-[#999999] mt-3">
+    Total categories: {categories.length}
+  </p>
+</div>
         {/* Add Product Form */}
         {showAddForm && (
           <form onSubmit={handleAddProduct} className="mb-8 border border-[#2b2a27] bg-[#0a0a0a] p-6">
@@ -566,69 +745,26 @@ export default function Admin() {
               <Input placeholder="Product Name *" value={newName} onChange={(e) => setNewName(e.target.value)} className="h-10 bg-[#111111] border-[#2b2a27] text-white placeholder:text-[#999999]/50" required />
               <Input placeholder="Brand *" value={newBrand} onChange={(e) => setNewBrand(e.target.value)} className="h-10 bg-[#111111] border-[#2b2a27] text-white placeholder:text-[#999999]/50" required />
               <select
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value)}
-                className="h-10 bg-[#111111] border border-[#2b2a27] text-white text-sm px-3 focus:outline-none focus:border-[#c2202f]/40 cursor-pointer"
-                required
-              >
-                <option value="" disabled>Select Category *</option>
-                <optgroup label="Protein">
-                  <option value="Whey Protein">Whey Protein</option>
-                  <option value="Isolate Protein">Isolate Protein</option>
-                  <option value="Hydrolysed Protein">Hydrolysed Protein</option>
-                  <option value="Casein">Casein</option>
-                  <option value="Plant Protein">Plant Protein</option>
-                </optgroup>
-                <optgroup label="Pre & Post Workout">
-                  <option value="Pre-Workout">Pre-Workout</option>
-                  <option value="Post-Workout">Post-Workout</option>
-                  <option value="Intra-Workout">Intra-Workout</option>
-                </optgroup>
-                <optgroup label="Aminos & Recovery">
-                  <option value="BCAA">BCAA</option>
-                  <option value="EAA">EAA</option>
-                  <option value="Amino Acids">Amino Acids</option>
-                  <option value="Glutamine">Glutamine</option>
-                  <option value="Recovery">Recovery</option>
-                </optgroup>
-                <optgroup label="Muscle & Strength">
-                  <option value="Creatine">Creatine</option>
-                  <option value="Gainer">Gainer</option>
-                  <option value="Mass Gainer">Mass Gainer</option>
-                  <option value="Muscle Building">Muscle Building</option>
-                </optgroup>
-                <optgroup label="Weight Management">
-                  <option value="Fat Burner">Fat Burner</option>
-                  <option value="L-Carnitine">L-Carnitine</option>
-                  <option value="L-Arginine">L-Arginine</option>
-                </optgroup>
-                <optgroup label="Health & Wellness">
-                  <option value="Greens">Greens</option>
-                  <option value="Collagen">Collagen</option>
-                  <option value="Multivitamin">Multivitamin</option>
-                  <option value="Omega 3">Omega 3</option>
-                  <option value="Vitamin D3">Vitamin D3</option>
-                  <option value="Immunity & Wellness">Immunity & Wellness</option>
-                </optgroup>
-                <optgroup label="Speciality">
-                  <option value="Sleep">Sleep</option>
-                  <option value="Test Booster">Test Booster</option>
-                  <option value="Growth Hormone">Growth Hormone</option>
-                  <option value="Nitric Oxide">Nitric Oxide</option>
-                  <option value="Hydration">Hydration</option>
-                  <option value="Digestion & Gut Health">Digestion & Gut Health</option>
-                  <option value="Kidney">Kidney</option>
-                  <option value="Liver Support">Liver Support</option>
-                  <option value="Joint Support">Joint Support</option>
-                  <option value="Skin Care">Skin Care</option>
-                  <option value="Brain & Focus">Brain & Focus</option>
-                  <option value="Heart">Heart</option>
-                  
-<option value="Protein Bars">Protein Bars</option>
-<option value="Protein Chips">Protein Chips</option>
-<option value="Samples">Samples</option>
-                </optgroup>
-              </select>
+  value={newCategory}
+  onChange={(e) => setNewCategory(e.target.value)}
+  className="h-10 bg-[#111111] border border-[#2b2a27] text-white text-sm px-3 focus:outline-none focus:border-[#c2202f]/40 cursor-pointer"
+  required
+  disabled={categoriesLoading}
+>
+  <option value="" disabled>
+    {categoriesLoading ? "Loading categories..." : "Select Category *"}
+  </option>
+
+  {Object.entries(groupedCategories).map(([groupName, items]) => (
+    <optgroup key={groupName} label={groupName}>
+      {items.map((category) => (
+        <option key={category.id} value={category.name}>
+          {category.name}
+        </option>
+      ))}
+    </optgroup>
+  ))}
+</select>
               <Input placeholder="SKU" value={newSku} onChange={(e) => setNewSku(e.target.value)} className="h-10 bg-[#111111] border-[#2b2a27] text-white placeholder:text-[#999999]/50" />
               <div className="flex flex-col gap-2">
                 <Input
@@ -657,6 +793,17 @@ export default function Admin() {
               </div>
               <Input placeholder="Weight" value={newWeight} onChange={(e) => setNewWeight(e.target.value)} className="h-10 bg-[#111111] border-[#2b2a27] text-white placeholder:text-[#999999]/50" />
               <Input placeholder="Servings" value={newServings} onChange={(e) => setNewServings(e.target.value)} className="h-10 bg-[#111111] border-[#2b2a27] text-white placeholder:text-[#999999]/50" />
+              <div>
+  <label className="text-xs text-[#999999] mb-1 block">
+    Expiry Date
+  </label>
+  <Input
+    type="date"
+    value={newExpiryDate}
+    onChange={(e) => setNewExpiryDate(e.target.value)}
+    className="h-10 bg-[#111111] border-[#2b2a27] text-white"
+  />
+</div>
               <Input placeholder="MRP" type="number" min="0" step="0.01" value={newMrp} onChange={(e) => setNewMrp(e.target.value)} className="h-10 bg-[#111111] border-[#2b2a27] text-white placeholder:text-[#999999]/50" />
               <Input placeholder="Selling Price" type="number" min="0" step="0.01" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} className="h-10 bg-[#111111] border-[#2b2a27] text-white placeholder:text-[#999999]/50" />
               <Input placeholder="Stock Quantity" type="number" min="0" value={newStock} onChange={(e) => setNewStock(e.target.value)} className="h-10 bg-[#111111] border-[#2b2a27] text-white placeholder:text-[#999999]/50" />
@@ -787,13 +934,14 @@ export default function Admin() {
         ) : (
           <div className="border border-[#2b2a27] overflow-hidden">
             {/* Table Header */}
-<div className="hidden md:grid grid-cols-[auto_minmax(140px,1fr)_90px_100px_75px_75px_78px_78px_60px_72px_65px_64px] gap-2 px-3 py-3 bg-[#111111] text-[10px] text-[#999999] uppercase tracking-wider font-medium border-b border-[#2b2a27]">
+<div className="hidden md:grid grid-cols-[auto_minmax(140px,1fr)_90px_100px_75px_75px_85px_78px_78px_60px_72px_65px_64px] gap-2 px-3 py-3 bg-[#111111] text-[10px] text-[#999999] uppercase tracking-wider font-medium border-b border-[#2b2a27]">
               <span></span>
               <span>Product</span>
               <span>Category</span>
               <span>Image URL</span>
               <span>Weight (lbs)</span>
               <span>Servings</span>
+              <span>Expiry Date</span>
               <span className="text-right">MRP (₹)</span>
               <span className="text-right">Price (₹)</span>
               <span className="text-right">Stock</span>
@@ -832,10 +980,28 @@ export default function Admin() {
                         <p className="text-[10px] uppercase tracking-wider text-[#999999] mb-1">Weight (lbs)</p>
                         {isEditing ? <Input value={editWeight} onChange={(e) => setEditWeight(e.target.value)} className="h-9 bg-black border-[#2b2a27] text-white" placeholder="Weight in lbs" /> : <p className="text-sm font-semibold text-white">{product.weight ? `${product.weight} lbs` : "—"}</p>}
                       </div>
+  <div className="rounded-md bg-[#111111] p-3 min-w-0">
+  <p className="text-[10px] uppercase tracking-wider text-[#999999] mb-1">
+    Expiry Date
+  </p>
+  {isEditing ? (
+    <Input
+      type="date"
+      value={editExpiryDate}
+      onChange={(e) => setEditExpiryDate(e.target.value)}
+      className="h-9 bg-black border-[#2b2a27] text-white"
+    />
+  ) : (
+    <p className="text-sm font-semibold text-white">
+      {product.expiryDate || "—"}
+    </p>
+  )}
+</div>
                       <div className="rounded-md bg-[#111111] p-3 min-w-0">
                         <p className="text-[10px] uppercase tracking-wider text-[#999999] mb-1">Servings</p>
                         {isEditing ? <Input value={editServings} onChange={(e) => setEditServings(e.target.value)} className="h-9 bg-black border-[#2b2a27] text-white" placeholder="Servings" /> : <p className="text-sm font-semibold text-white">{product.servings || "—"}</p>}
                       </div>
+                      
                       <div className="rounded-md bg-[#111111] p-3 min-w-0">
                         <p className="text-[10px] uppercase tracking-wider text-[#999999] mb-1">MRP</p>
                         {isEditing ? <Input value={editMrp} onChange={(e) => setEditMrp(e.target.value)} type="number" min="0" step="0.01" className="h-9 bg-black border-[#2b2a27] text-white" placeholder="MRP" /> : <p className="text-sm font-semibold text-white">{product.mrp == null ? "—" : `₹${product.mrp.toLocaleString("en-IN")}`}</p>}
@@ -867,7 +1033,7 @@ export default function Admin() {
                   {/* Desktop table row */}
                   <div
                   className={cn(
-                    "hidden md:grid md:grid-cols-[auto_minmax(140px,1fr)_90px_100px_75px_75px_78px_78px_60px_72px_65px_64px] gap-2 px-3 py-3 border-t border-[#2b2a27] items-center transition-colors",
+                    "hidden md:grid md:grid-cols-[auto_minmax(140px,1fr)_90px_100px_75px_75px_85px_78px_78px_60px_72px_65px_64px] gap-2 px-3 py-3 border-t border-[#2b2a27] items-center transition-colors",
                     isEditing && "bg-[#c2202f]/[0.03]",
                   )}
                 >
@@ -928,20 +1094,37 @@ export default function Admin() {
                       <span className="text-xs text-[#999999]">{product.weight ? `${product.weight} lbs` : "—"}</span>
                     )}
                   </div>
+                  {/* Servings */}
+<div className="text-sm text-white min-w-0">
+  {isEditing ? (
+    <Input
+      value={editServings}
+      onChange={(e) => setEditServings(e.target.value)}
+      className="h-8 text-xs bg-[#111111] border-[#2b2a27] text-white w-full"
+      placeholder="Servings"
+    />
+  ) : (
+    <span className="text-xs text-[#999999]">
+      {product.servings || "—"}
+    </span>
+  )}
+</div>
 
-                  <div className="text-sm text-white min-w-0">
-                    {isEditing ? (
-                      <Input
-                        value={editServings}
-                        onChange={(e) => setEditServings(e.target.value)}
-                        className="h-8 text-xs bg-[#111111] border-[#2b2a27] text-white w-full"
-                        placeholder="Servings"
-                      />
-                    ) : (
-                      <span className="text-xs text-[#999999]">{product.servings || "—"}</span>
-                    )}
-                  </div>
-
+{/* Expiry Date */}
+<div className="text-sm text-white min-w-0">
+  {isEditing ? (
+    <Input
+      type="date"
+      value={editExpiryDate}
+      onChange={(e) => setEditExpiryDate(e.target.value)}
+      className="h-8 text-xs bg-[#111111] border-[#2b2a27] text-white w-full"
+    />
+  ) : (
+    <span className="text-xs text-[#999999]">
+      {product.expiryDate || "—"}
+    </span>
+  )}
+</div>
                   <div className="text-right">
                     {isEditing ? (
                       <Input

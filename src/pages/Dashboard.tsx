@@ -59,6 +59,7 @@ type Product = {
   price?: string;
   mrp?: string;
   longDescription?: string;
+  expiryDate?: string | null;
 };
 
 // Raw database row structure.
@@ -77,6 +78,9 @@ type KeepProductRow = {
   featured: boolean | null;
   "100475-The Diet Store-Price": string | null;
   "100475-The Diet Store-MRP": string | null;
+  weight: string | null;
+servings: string | null;
+expiry_date: string | null;
 };
 
 // Normalize category names.
@@ -216,6 +220,9 @@ function toProduct(row: KeepProductRow): Product {
     featured: row.featured ?? false,
     price: row["100475-The Diet Store-Price"] ?? undefined,
     mrp: row["100475-The Diet Store-MRP"] ?? undefined,
+    weight: row.weight ?? null,
+servings: row.servings ?? null,
+expiryDate: row.expiry_date ?? null,
   };
 }
 
