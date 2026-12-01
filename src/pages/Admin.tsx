@@ -300,32 +300,56 @@ const groupedCategories = useMemo(() => {
     setEditExpiryDate(product.expiryDate ?? "");
   };
 
-  const saveEdit = async (productId: string) => {
-    const { error } = await supabase
-      .from("keep_products")
-      .update({
-        productName: editName.trim(),
-        all_images_url: editImage || null,
-        weight: editWeight.trim() || null,
-        servings: editServings.trim() || null,
-        stock_quantity: editStock !== "" ? Number(editStock) : null,
-        in_stock: editStock !== "" ? Number(editStock) > 0 : false,
-        "100475-The Diet Store-MRP": editMrp !== "" ? Number(editMrp) : null,
-        "100475-The Diet Store-Price": editPrice !== "" ? Number(editPrice) : null,
-        featured: editFeatured,
-        expiry_date: editExpiryDate || null,
-      })
-      .eq("productID", productId);
+  
+const saveEdit = async (productId: string) => {
+  const stockValue = editStock.trim();
 
-    if (error) {
-      console.error("Error updating product:", error);
-      alert(`Failed to update product: ${error.message}`);
-      return;
-    }
+  if (
+    stockValue === "" ||
+    !Number.isFinite(Number(stockValue)) ||
+    Number(stockValue) < 0
+  ) {
+    alert("Please enter a valid stock quantity.");
+    return;
+  }
 
-    setEditingId(null);
-    refetch();
-  };
+  const quantity = Math.floor(Number(stockValue));
+
+  const { data, error } = await supabase
+    .from("keep_products")
+    .update({
+      productName: editName.trim(),
+      all_images_url: editImage || null,
+      weight: editWeight.trim() || null,
+      servings: editServings.trim() || null,
+      stock_quantity: quantity,
+      in_stock: quantity > 0,
+      "100475-The Diet Store-MRP":
+        editMrp !== "" ? Number(editMrp) : null,
+      "100475-The Diet Store-Price":
+        editPrice !== "" ? Number(editPrice) : null,
+      featured: editFeatured,
+      expiry_date: editExpiryDate || null,
+    })
+    .eq("productID", productId)
+    .select("productID, stock_quantity, in_stock")
+    .maybeSingle();
+
+  if (error) {
+    console.error("Error updating product:", error);
+    alert(`Failed to update product: ${error.message}`);
+    return;
+  }
+
+  if (!data) {
+    alert("No product was updated. Check the product ID and Supabase RLS UPDATE policy.");
+    return;
+  }
+
+  console.log("Updated stock:", data);
+  setEditingId(null);
+  refetch();
+};
 
   const resetAddForm = () => {
     setNewName(""); setNewBrand(""); setNewCategory(""); setNewDescription("");
